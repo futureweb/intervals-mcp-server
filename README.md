@@ -5,6 +5,8 @@
 **Advanced Intervals.icu MCP server for ChatGPT, Claude and every MCP client: Garmin-enriched
 metrics, every custom field and stream, recovery insights and endurance performance analysis.**
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-futureweb-intervals-mcp-server-7bb00e12/badge.svg)](https://www.tensorblock.co/mcp/servers/github-futureweb-intervals-mcp-server-7bb00e12)
+
 [![CI](https://github.com/futureweb/intervals-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/futureweb/intervals-mcp-server/actions/workflows/ci.yml)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](https://github.com/futureweb/intervals-mcp-server/blob/main/LICENSE)
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue)
