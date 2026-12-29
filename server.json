@@ -3,7 +3,7 @@
   "name": "io.github.futureweb/intervals-mcp-server",
   "title": "Futureweb Intervals MCP",
   "description": "Self-hosted Intervals.icu MCP server: training analytics, Garmin data, wellness, workout planning",
-  "version": "1.0.0b2",
+  "version": "1.0.0b3",
   "websiteUrl": "https://github.com/futureweb/intervals-mcp-server",
   "repository": {
     "url": "https://github.com/futureweb/intervals-mcp-server",
@@ -31,7 +31,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "futureweb-intervals-mcp",
-      "version": "1.0.0b2",
+      "version": "1.0.0b3",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
@@ -72,7 +72,7 @@
     },
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/futureweb/intervals-mcp-server:1.0.0b2",
+      "identifier": "ghcr.io/futureweb/intervals-mcp-server:1.0.0b3",
       "runtimeHint": "docker",
       "transport": {
         "type": "stdio"

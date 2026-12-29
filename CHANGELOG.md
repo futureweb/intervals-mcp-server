@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0b3] - 2026-12-29
+
+Third public beta: security updates of the bundled dependencies, colours for calendar events and
+notes for a whole week.
+
+### Security
+- `certifi` 2026.10.19: earlier versions trust the "emSign ECC Root CA - G3" root, under which eight
+  intermediate CA keys were compromised (GHSA-6q48-6c7w-9gw2). The Docker image and the Claude
+  Desktop bundle of 1.0.0b2 install the affected version; update them. An installation with `uvx` or
+  `pip` resolves `certifi` itself: `pip install -U certifi` in an existing environment.
+- The Docker image is built with `uv` 0.13.4 (was 0.11.3), which drops the same root from its own
+  bundle (GHSA-hq85-5cpj-mr62).
+- Development dependencies: `uv` 0.13.4, `virtualenv` 21.14.13, `filelock` 4.3.0.
+
+### Added
+- `add_or_update_event` has an optional `color` (hex RGB, e.g. `#FF8800`) for workouts, races and
+  other events. Omitted or blank, the current colour stays (#52, contributed by whatwouldmarvindo).
+- Notes for a whole week: `add_or_update_note` has an optional `for_week` (true = week note, false =
+  day note, unchanged when omitted). `get_events` and `get_event_by_id` show "Week note: yes" in the
+  text and `for_week` in the JSON; before, a week note looked like a note on its first day (#53,
+  contributed by whatwouldmarvindo). Intervals.icu stores the date as passed, so pass the first day
+  of the week.
+
 ### Changed
 - Tools that are not registered because their permission class is not enabled are marked wherever
   they are named: "(needs MCP_PERMISSIONS write)", "(needs MCP_PERMISSIONS destructive)" or "(needs
