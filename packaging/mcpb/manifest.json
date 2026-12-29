@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "futureweb-intervals-mcp",
   "display_name": "Futureweb Intervals MCP",
-  "version": "1.0.0b2",
+  "version": "1.0.0b3",
   "description": "Intervals.icu training analysis for Claude: activities, Garmin-enriched metrics, wellness, load and workout planning.",
   "long_description": "Reads and analyses your Intervals.icu training data the way a coach would: activities with every custom field and stream, intervals, wellness against personal baselines, thresholds and zones, planned-versus-executed workouts, training load and the calendar. Works with the Garmin Intervals Bridge, but does not need it.\n\nThe server runs on your computer and talks only to the Intervals.icu API with your own API key. It is read-only unless you enable writing (Permissions: `read,write`).\n\nDocumentation: https://github.com/futureweb/intervals-mcp-server#readme",
   "author": {
