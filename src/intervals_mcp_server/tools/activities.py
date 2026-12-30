@@ -17,6 +17,7 @@ from intervals_mcp_server.config import get_config
 from intervals_mcp_server.tools.athlete import assigned_field_ids
 from intervals_mcp_server.tools.custom_items import get_custom_item_index
 from intervals_mcp_server.tools.gear import (
+    fetch_gear,
     resolve_gear_for_activities,
     resolve_gear_for_activity,
 )
@@ -29,6 +30,15 @@ from intervals_mcp_server.utils.custom_fields import (
     custom_fields_json,
     format_custom_field_lines,
     is_missing,
+)
+from intervals_mcp_server.utils.activity_edit import (
+    check_custom_fields,
+    check_gear,
+    edit_tags,
+    not_stored,
+    stored_gear_id,
+    stored_tags,
+    stored_text,
 )
 from intervals_mcp_server.utils.activity_context import weather_line, weather_summary, wprime_line, wprime_summary
 from intervals_mcp_server.utils.execution import plan_position, plan_steps, planned_step_map, planned_step_text
@@ -488,7 +498,7 @@ def _format_activities_response(
 
 
 async def _custom_defs(
-    item_type: str, athlete_id: Any = None
+    item_type: str, athlete_id: Any = None, *, refresh: bool = False
 ) -> CustomFieldDefs:
     """Custom item definitions of one type for the athlete (cached per process).
 
@@ -498,7 +508,7 @@ async def _custom_defs(
     athlete_id_to_use = str(athlete_id) if athlete_id else default_athlete(config.athlete_id)
     if not athlete_id_to_use:
         return {}
-    index = await get_custom_item_index(athlete_id=athlete_id_to_use)
+    index = await get_custom_item_index(athlete_id=athlete_id_to_use, refresh=refresh)
     return index.get(item_type, {})
 
 
@@ -1341,8 +1351,63 @@ async def add_activity_message(
     return f"Message appears to have been added to activity {activity_id}, but no ID was returned. Please verify manually."
 
 
+async def _activity_extras(  # pylint: disable=too-many-arguments,too-many-locals
+    activity_id: str,
+    *,
+    tags: list[str] | None,
+    tags_mode: str,
+    gear_id: str | None,
+    clear_gear: bool,
+    custom_fields: dict[str, Any] | None,
+) -> tuple[dict[str, Any], CustomFieldDefs, dict[str, Any], list[str]]:
+    """Payload, custom field definitions, current values and warnings for tags, gear and custom fields.
+
+    Reads the activity first: "add" and "remove" need its tags, and gear and custom fields belong
+    to its athlete. Raises ValueError with the reason when something cannot be written.
+    """
+    result = await make_intervals_request(url=f"/activity/{seg(activity_id)}")
+    if isinstance(result, dict) and "error" in result:
+        raise ValueError(f"the activity could not be read: {result.get('message', 'Unknown error')}")
+    activity = result[0] if isinstance(result, list) and result else result
+    if not isinstance(activity, dict) or not activity:
+        raise ValueError(f"activity {activity_id} could not be read.")
+    owner = activity.get("icu_athlete_id")
+
+    payload: dict[str, Any] = {}
+    before: dict[str, Any] = {}
+    defs: CustomFieldDefs = {}
+    warnings: list[str] = []
+    if tags is not None:
+        before["tags"] = stored_tags(activity)
+        payload["tags"] = edit_tags(before["tags"], tags, tags_mode)
+        if payload["tags"] == before["tags"]:
+            del payload["tags"]
+            warnings.append(f"tags unchanged: {before['tags']!r}")
+    if clear_gear:
+        payload["gear"] = None
+    elif gear_id:
+        items, error = await fetch_gear(owner)
+        if not error and gear_id not in {str(item.get("id")) for item in items}:
+            items, error = await fetch_gear(owner, refresh=True)  # added since the list was cached
+        if error:
+            raise ValueError(f"the gear list could not be read: {error}")
+        check_gear(gear_id, items)
+        payload["gear"] = {"id": gear_id}
+    if "gear" in payload:
+        before["gear"] = stored_gear_id(activity)
+    if custom_fields:
+        defs = await _custom_defs(ACTIVITY_FIELD, owner)
+        if not set(custom_fields) <= set(defs):
+            defs = await _custom_defs(ACTIVITY_FIELD, owner, refresh=True)  # created since they were cached
+        checked, notes = check_custom_fields(custom_fields, defs)
+        payload.update(checked)
+        warnings.extend(notes)
+        before.update({code: None if is_missing(activity.get(code)) else activity.get(code) for code in checked})
+    return payload, defs, before, warnings
+
+
 @tool("write", overwrites=True)
-async def update_activity(  # pylint: disable=too-many-branches,too-many-arguments,too-many-positional-arguments,too-many-return-statements
+async def update_activity(  # pylint: disable=too-many-branches,too-many-arguments,too-many-positional-arguments,too-many-return-statements,too-many-locals
     activity_id: ActivityId,
     rpe: Annotated[int | None, Field(
         description="Perceived exertion, integer 1-10 (1 = very easy, 10 = maximal); stored as icu_rpe",
@@ -1358,14 +1423,26 @@ async def update_activity(  # pylint: disable=too-many-branches,too-many-argumen
     )] = None,
     clear_description: Annotated[bool, Field(description="Empty the description on purpose")] = False,
     dry_run: DryRun = False,
+    tags: Annotated[list[str] | None, Field(description='Tags to add, remove or set (tags_mode), e.g. ["EF"]')] = None,
+    tags_mode: Annotated[
+        Literal["add", "remove", "replace"],
+        BeforeValidator(lower_choice),
+        Field(description="add keeps the current tags; replace sets exactly these ([] = no tags)"),
+    ] = "add",
+    gear_id: Annotated[str | None, Field(description="Bike or shoes used: gear id from get_gear_list")] = None,
+    clear_gear: Annotated[bool, Field(description="Remove the gear from the activity")] = False,
+    custom_fields: Annotated[dict[str, Any] | None, Field(
+        description='Custom activity fields by code, e.g. {"SquatVolume": 2220}; null clears a value'
+    )] = None,
 ) -> str:
-    """Use only when the athlete asks to rate, rename or describe an activity: writes RPE, feel, name or description of one activity to Intervals.icu.
+    """Use only when the athlete asks to rate, rename, describe or label an activity: writes RPE, feel, name, description, tags, gear or custom field values of one activity to Intervals.icu.
 
     Only the given fields are sent (PUT /activity/{id}); every other value stays. name and
     description REPLACE the current text, so read it first with get_activity_details to extend
-    it; an empty description is ignored, clear_description empties it. At least one field is
-    required; dry_run shows the request. Activities imported from Strava cannot be updated (the API
-    returns an error). Returns the stored values and the activity summary.
+    it; an empty description is ignored, clear_description empties it. Gear ids and custom field
+    codes are checked against the athlete's own (codes: get_activity_details). At least one field
+    is required; dry_run shows the request. Activities imported from Strava cannot be updated (the
+    API returns an error). Returns the stored values and the activity summary.
     Notes go to add_activity_message.
     """
     if rpe is not None and (isinstance(rpe, bool) or not 1 <= rpe <= 10):
@@ -1377,6 +1454,9 @@ async def update_activity(  # pylint: disable=too-many-branches,too-many-argumen
         return "Error: name must not be blank."
     if clear_description and description is not None and description.strip():
         return "Error: pass either description or clear_description=true, not both."
+    gear_id = gear_id.strip() if gear_id else None
+    if clear_gear and gear_id:
+        return "Error: pass either gear_id or clear_gear=true, not both."
 
     payload: dict[str, Any] = {}
     if rpe is not None:
@@ -1390,11 +1470,30 @@ async def update_activity(  # pylint: disable=too-many-branches,too-many-argumen
     elif description is not None and description.strip():
         payload["description"] = description  # a placeholder "" never wipes the text
 
+    if not tags and tags_mode != "replace":
+        tags = None  # a placeholder [] changes nothing
+    extras: dict[str, Any] = {}
+    defs: CustomFieldDefs = {}
+    before: dict[str, Any] = {}
+    warnings: list[str] = []
+    if tags is not None or gear_id or clear_gear or custom_fields:
+        try:
+            extras, defs, before, warnings = await _activity_extras(
+                activity_id, tags=tags, tags_mode=tags_mode, gear_id=gear_id, clear_gear=clear_gear, custom_fields=custom_fields,
+            )
+        except ValueError as exc:
+            return f"Error: nothing was written, {exc}"
+        payload.update(extras)
+        if not payload:
+            return f"Nothing to change on activity {activity_id}: {'; '.join(warnings)}."
+
     if not payload:
-        return "Error: at least one of rpe, feel, name or description must be provided."
+        return "Error: at least one of rpe, feel, name, description, tags, gear_id or custom_fields must be provided."
 
     if dry_run:
-        return dry_run_answer("PUT", f"/activity/{seg(activity_id)}", payload)
+        return dry_run_answer(
+            "PUT", f"/activity/{seg(activity_id)}", payload, warnings=warnings, extra={"current": before} if before else None
+        )
     result = await make_intervals_request(
         url=f"/activity/{seg(activity_id)}",
         method="PUT",
@@ -1409,11 +1508,19 @@ async def update_activity(  # pylint: disable=too-many-branches,too-many-argumen
     if not activity_data or not isinstance(activity_data, dict):
         return f"Error: Unexpected response when updating activity {activity_id}."
 
-    await resolve_gear_for_activity(activity_data)
+    wrong: list[str] = []
+    if extras:  # read back: the answer of the write need not carry every field
+        fresh = await make_intervals_request(url=f"/activity/{seg(activity_id)}")
+        if isinstance(fresh, dict) and fresh and "error" not in fresh:
+            activity_data = fresh
+        wrong = not_stored(extras, activity_data, set(defs))
+
+    await resolve_gear_for_activity(activity_data, athlete_id=activity_data.get("icu_athlete_id"))
     # List the changed fields with the values returned by the API, because the summary
     # formatter prefers `perceived_exertion` over `icu_rpe` and could show a stale RPE.
-    updated = ", ".join(f"{field}={activity_data.get(field)!r}" for field in payload)
-    return (
-        f"Successfully updated activity {activity_id}.\nUpdated: {updated}\n\n"
-        f"{format_activity_summary(activity_data)}"
-    )
+    updated = ", ".join(stored_text(field, activity_data, defs) for field in payload)
+    status = f"Successfully updated activity {activity_id}."
+    if wrong:
+        status = f"WARNING: activity {activity_id} was updated, but Intervals.icu did not store this as sent: {', '.join(wrong)}."
+    notes = "".join(f"Note: {warning}\n" for warning in warnings)
+    return f"{status}\nUpdated: {updated}\n{notes}\n{format_activity_summary(activity_data)}"

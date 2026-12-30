@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `update_activity` writes tags, gear and the values of custom activity fields (#54, #50):
+  - `tags` with `tags_mode` = add (default), remove or replace. The current tags are read first, so
+    adding a tag never drops the others.
+  - `gear_id`, checked against the athlete's gear list, and `clear_gear`.
+  - `custom_fields` as `{code: value}`, checked against the athlete's field definitions (code, number,
+    select option); null clears a value.
+  - `dry_run` shows the current values next to the request. After the write the activity is read
+    again, and the answer names every field Intervals.icu did not store as sent.
+
+### Fixed
+- Tools that change data refuse parameters they do not have; before, those were dropped silently
+  (#54). `update_activity` with an unknown `tags` reported success for the rest, and `delete_event`,
+  `delete_custom_item` and `delete_library_workout`, which have no dry run, deleted the item even
+  with `dry_run: true`. The error lists the valid parameters. Read tools are unchanged.
+
 ## [1.0.0b3] - 2026-12-29
 
 Third public beta: security updates of the bundled dependencies, colours for calendar events and

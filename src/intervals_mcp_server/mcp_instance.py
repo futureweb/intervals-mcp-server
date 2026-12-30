@@ -10,6 +10,7 @@ import os
 import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
+from difflib import get_close_matches
 from functools import lru_cache
 from typing import Any, Protocol, TypeVar, cast
 
@@ -227,8 +228,30 @@ class IntervalsFastMCP(FastMCP[Any]):
                 message.content.text = self.mark_unavailable(message.content.text)
         return result
 
+    def _refuse_unknown_parameters(self, name: str, arguments: dict[str, Any]) -> None:
+        """Refuse a call that passes parameters the tool does not have.
+
+        FastMCP drops them silently. For a tool that changes data the client would then believe a
+        value was written, or that ``dry_run`` protects a delete tool that has no dry run. A null
+        value counts as not passed.
+        """
+        registered = self._tool_manager.get_tool(name)
+        if registered is None:
+            return
+        known = list(registered.parameters.get("properties") or {})
+        unknown = [str(key) for key, value in arguments.items() if key not in known and value is not None]
+        if not unknown:
+            return
+        close = sorted({match for key in unknown for match in get_close_matches(key.lower(), known, n=1)})
+        raise ToolError(
+            f"Nothing was changed: {name} has no parameter {', '.join(repr(key[:60]) for key in unknown[:10])}."
+            + (f" Did you mean {', '.join(close)}?" if close else "")
+            + f" Its parameters: {', '.join(known)}."
+        )
+
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-        """Refuse tools whose permission class the access token does not include."""
+        """Refuse tools whose permission class the access token does not include, and unknown
+        parameters of tools that change data."""
         allowed = granted_classes(self._token_scopes())
         permission = _TOOL_PERMISSIONS.get(name, "read")
         if allowed is not None and permission not in allowed:
@@ -236,6 +259,8 @@ class IntervalsFastMCP(FastMCP[Any]):
                 f"Tool '{name}' needs the '{permission}' permission, but this connection was only granted "
                 f"{', '.join(sorted(allowed))}. Reconnect the MCP client and allow '{permission}' on the consent page."
             )
+        if permission != "read":
+            self._refuse_unknown_parameters(name, arguments)
         return await self._as_connection(lambda: FastMCP.call_tool(self, name, arguments), ToolError)
 
     async def read_resource(self, uri: AnyUrl | str) -> Iterable[ReadResourceContents]:

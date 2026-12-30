@@ -230,7 +230,23 @@ one-call activity report and the data audit contain.
   `get_activity_details` to extend it). An empty string is ignored, so a placeholder never wipes
   the text. `clear_description=true` empties it on purpose; passing both a description and
   `clear_description` is refused.
-- At least one of rpe, feel, name or description (or clear_description) must be given.
+- `tags` with `tags_mode`: "add" (default) keeps the current tags and adds the new ones, "remove"
+  takes the given tags away, "replace" sets exactly the given list (an empty list removes all
+  tags). Tags are case-sensitive. The tool reads the activity first and sends the complete list,
+  because Intervals.icu replaces the tags as a whole. An empty list with "add" or "remove" is
+  ignored.
+- `gear_id`: the bike or shoes used, an id of the athlete's gear list (`get_gear_list`); an unknown
+  id is refused with the available gear. `clear_gear=true` removes the gear from the activity.
+- `custom_fields`: values of the athlete's custom activity fields by code, e.g.
+  `{"SquatVolume": 2220}`; null clears a value. An unknown code is refused with the list of defined
+  codes, as is a text for a numeric field or a value that is not an option of a select field (the
+  option's text is accepted too). Fields that Intervals.icu fills from the activity file or with a
+  script can be written, but analysing the activity again may overwrite them; the answer says so.
+  A new field is created with `create_custom_item`.
+- At least one value must be given.
+- With tags, gear or custom fields, `dry_run` also shows the current values (`current`), and after
+  the write the activity is read again: the answer starts with "WARNING" and names the fields
+  Intervals.icu did not store as sent.
 - Activities imported from Strava cannot be updated via the API; the API returns an error.
 - The answer lists the changed fields with the values the API returned (the summary formatter
   prefers `perceived_exertion` over `icu_rpe` and could otherwise show a stale RPE), then the
