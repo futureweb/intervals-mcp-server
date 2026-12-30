@@ -32,6 +32,7 @@ from intervals_mcp_server.utils.custom_fields import (
     is_missing,
 )
 from intervals_mcp_server.utils.activity_edit import (
+    NO_GEAR,
     check_custom_fields,
     check_gear,
     edit_tags,
@@ -1384,7 +1385,7 @@ async def _activity_extras(  # pylint: disable=too-many-arguments,too-many-local
             del payload["tags"]
             warnings.append(f"tags unchanged: {before['tags']!r}")
     if clear_gear:
-        payload["gear"] = None
+        payload["gear"] = dict(NO_GEAR)
     elif gear_id:
         items, error = await fetch_gear(owner)
         if not error and gear_id not in {str(item.get("id")) for item in items}:

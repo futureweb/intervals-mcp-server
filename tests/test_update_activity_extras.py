@@ -26,7 +26,8 @@ from intervals_mcp_server.tools import gear as gear_module  # noqa: E402
 from intervals_mcp_server.tools.activities import update_activity  # noqa: E402
 from intervals_mcp_server.utils.activity_edit import check_custom_fields, edit_tags, not_stored  # noqa: E402
 
-GEAR = [{"id": "b1", "name": "Road bike"}, {"id": "g2", "name": "Trail shoes"}, {"id": "g3", "name": "Old shoes", "retired": "2025-01-01"}]
+GEAR = [{"id": "b1", "name": "Road bike"}, {"id": "g2", "name": "Trail shoes"}, {"id": "g3", "name": "Old shoes", "retired": "2025-01-01"},
+        {"id": "77", "name": "Chain 12s", "type": "Chain", "component": True}]
 ITEMS = [
     {"id": 1, "name": "Squat volume", "type": "ACTIVITY_FIELD", "content": {"code": "SquatVolume", "type": "numeric", "units": "kg"}},
     {"id": 2, "name": "Surface", "type": "ACTIVITY_FIELD", "content": {
@@ -58,7 +59,11 @@ class FakeIntervals:
             return self.items
         assert url == "/activity/i55", url
         if method == "PUT":
-            self.activity.update({key: value for key, value in data.items() if key not in self.ignored})
+            # Seen on the live API (2026-12-30): gear null is answered with 200 and keeps the gear, the id "none" removes it.
+            kept = self.ignored | ({"gear"} if data.get("gear", {}) is None else set())
+            self.activity.update({key: value for key, value in data.items() if key not in kept})
+            if self.activity.get("gear") == {"id": "none"}:
+                self.activity["gear"] = None
             return {"id": "i55", "name": self.activity["name"]}  # the answer of the write carries few fields
         return dict(self.activity)
 
@@ -126,7 +131,15 @@ def test_new_gear_is_found_and_gear_can_be_cleared(fake):
     asyncio.run(gear_module.fetch_gear("i7"))
     fake.gear = GEAR + [{"id": "g4", "name": "New shoes"}]
     assert "gear=g4 (New shoes)" in _update(gear_id="g4")
-    assert "Updated: gear=none" in _update(clear_gear=True) and fake.writes[-1] == {"gear": None}
+    cleared = _update(clear_gear=True)
+    assert cleared.startswith("Successfully") and "Updated: gear=none" in cleared and fake.writes[-1] == {"gear": {"id": "none"}}
+    assert _update(clear_gear=True).startswith("Successfully")  # nothing set any more: still fine
+
+
+def test_a_component_is_not_the_gear_of_an_activity(fake):
+    refused = _update(gear_id="77")
+    assert "'77' (Chain 12s) is a component" in refused and "b1 (Road bike), g2 (Trail shoes)." in refused
+    assert "Chain" not in _update(gear_id="g9") and not fake.writes
 
 
 # ------------------------------------------------------------------ custom fields

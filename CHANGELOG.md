@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 - `update_activity` writes tags, gear and the values of custom activity fields (#54, #50):
   - `tags` with `tags_mode` = add (default), remove or replace. The current tags are read first, so
     adding a tag never drops the others.
-  - `gear_id`, checked against the athlete's gear list, and `clear_gear`.
+  - `gear_id`, checked against the athlete's gear list (a component such as a chain is refused with
+    the bikes and shoes to choose from), and `clear_gear`.
   - `custom_fields` as `{code: value}`, checked against the athlete's field definitions (code, number,
     select option); null clears a value.
   - `dry_run` shows the current values next to the request. After the write the activity is read

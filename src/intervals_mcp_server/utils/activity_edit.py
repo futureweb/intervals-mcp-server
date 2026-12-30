@@ -27,6 +27,8 @@ from intervals_mcp_server.utils.custom_fields import (
 TAGS_MODES = ("add", "remove", "replace")
 # Names listed in an error message; a longer list is cut with the number of the rest.
 MAX_LISTED = 40
+# Removes the gear of an activity. Intervals.icu answers 200 to null and keeps the gear.
+NO_GEAR = {"id": "none"}
 
 
 def _listed(names: list[str]) -> str:
@@ -72,11 +74,22 @@ def stored_gear_id(activity: dict[str, Any]) -> str | None:
 
 
 def check_gear(gear_id: str, items: list[dict[str, Any]]) -> dict[str, Any]:
-    """The gear item with this id; retired items are not listed as a choice but accepted."""
+    """The gear item with this id; retired items are not listed as a choice but accepted.
+
+    A component (chain, wheel) is refused: Intervals.icu counts it through its bike and answers
+    "Gear is component".
+    """
+    choices = [
+        f"{item.get('id')} ({item.get('name') or '?'})" for item in items if not item.get("retired") and not item.get("component")
+    ]
     for item in items:
         if str(item.get("id")) == gear_id:
+            if item.get("component"):
+                raise ValueError(
+                    f"gear_id {gear_id!r} ({item.get('name') or '?'}) is a component; pass the bike or other gear it belongs to: "
+                    f"{_listed(choices) or 'none'}."
+                )
             return item
-    choices = [f"{item.get('id')} ({item.get('name') or '?'})" for item in items if not item.get("retired")]
     raise ValueError(f"unknown gear_id {gear_id!r}. Gear of the athlete: {_listed(choices) or 'none'}.")
 
 
@@ -137,7 +150,7 @@ def not_stored(payload: dict[str, Any], activity: dict[str, Any], codes: set[str
     wrong: list[str] = []
     if "tags" in payload and set(stored_tags(activity)) != set(payload["tags"]):
         wrong.append("tags")
-    if "gear" in payload and stored_gear_id(activity) != (payload["gear"] or {}).get("id"):
+    if "gear" in payload and stored_gear_id(activity) != (None if payload["gear"] == NO_GEAR else payload["gear"].get("id")):
         wrong.append("gear")
     return wrong + [code for code in payload if code in codes and not _same(payload[code], activity.get(code))]
 
