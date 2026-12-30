@@ -106,6 +106,9 @@ Every write is predictable and verifiable:
   refuses every request other than GET. A refusal (invalid workout, duplicate, nothing to change)
   is returned exactly as the real call would return it. Show the request, then call again without
   `dry_run`.
+- **Unknown parameters are refused.** A tool that changes data does not run when the call contains a
+  parameter it does not have (e.g. `dry_run` on `delete_event`): nothing is changed, and the error
+  lists the valid parameters.
 - **Validation before writes.** Workouts are checked like `validate_workout`; with an error
   nothing is written. Text never silently replaces a structured workout (`replace_workout=true`);
   empty texts never wipe a description or comment (`clear_description` / `clear_comments` do).
