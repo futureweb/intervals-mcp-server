@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0b4] - 2026-12-30
+
+Fourth public beta: tags, gear and custom fields on activities, and a fix for `dry_run` on delete
+tools. Update if `MCP_PERMISSIONS` includes `destructive`.
+
 ### Added
 - `update_activity` writes tags, gear and the values of custom activity fields (#54, #50):
   - `tags` with `tags_mode` = add (default), remove or replace. The current tags are read first, so
